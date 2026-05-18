@@ -1,0 +1,64 @@
+cmake_minimum_required(VERSION 3.8)
+project(cartographer_parallel LANGUAGES CXX CUDA)
+
+find_package(catkin REQUIRED COMPONENTS
+  roscpp
+  std_msgs
+  sensor_msgs
+  geometry_msgs
+  nav_msgs
+  visualization_msgs
+)
+
+catkin_package(
+  INCLUDE_DIRS include
+  LIBRARIES assignment_cpu_lib fast_matcher_lib
+  CATKIN_DEPENDS roscpp std_msgs sensor_msgs geometry_msgs nav_msgs visualization_msgs
+)
+
+include_directories(
+  include
+  ${catkin_INCLUDE_DIRS}
+)
+
+set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CUDA_STANDARD 14)
+set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+
+# This assignment target is NVIDIA Jetson Nano Developer Kit.
+# Jetson Nano uses CUDA compute capability 5.3, so CUDA_ARCH_BIN must be 53.
+set(CUDA_ARCH_BIN "53" CACHE STRING "CUDA architecture for Jetson Nano")
+set(CMAKE_CUDA_FLAGS
+    "${CMAKE_CUDA_FLAGS} -gencode arch=compute_${CUDA_ARCH_BIN},code=sm_${CUDA_ARCH_BIN}")
+
+add_library(assignment_cpu_lib
+  src/score_all_claude.cpp
+)
+set_source_files_properties(src/score_all_claude.cpp PROPERTIES LANGUAGE CUDA)
+target_link_libraries(assignment_cpu_lib ${catkin_LIBRARIES} cudart)
+
+add_library(fast_matcher_lib
+  src/fast_matcher.cpp
+)
+target_link_libraries(fast_matcher_lib assignment_cpu_lib ${catkin_LIBRARIES})
+
+add_executable(fast_correlative_node src/fast_correlative_node.cpp)
+target_link_libraries(fast_correlative_node fast_matcher_lib ${catkin_LIBRARIES})
+
+add_executable(profile_score_all_multi src/profile_score_all_multi.cpp)
+target_link_libraries(profile_score_all_multi assignment_cpu_lib ${catkin_LIBRARIES})
+
+install(TARGETS
+  assignment_cpu_lib
+  fast_matcher_lib
+  fast_correlative_node
+  profile_score_all_multi
+  ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
+  LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
+  RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+)
+
+install(DIRECTORY launch maps bags
+  DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
+)

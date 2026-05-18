@@ -1,0 +1,84 @@
+cmake_minimum_required(VERSION 3.0.2)
+project(cartographer_parallel)
+
+find_package(catkin REQUIRED COMPONENTS
+  roscpp
+  std_msgs
+  sensor_msgs
+  geometry_msgs
+  nav_msgs
+  visualization_msgs
+)
+
+catkin_package(
+  INCLUDE_DIRS include
+  LIBRARIES assignment_cpu_lib fast_matcher_lib
+  CATKIN_DEPENDS roscpp std_msgs sensor_msgs geometry_msgs nav_msgs visualization_msgs
+)
+
+include_directories(
+  include
+  ${catkin_INCLUDE_DIRS}
+)
+
+link_directories(/usr/local/cuda/lib64)
+
+set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CUDA_STANDARD 14)
+set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+
+# Jetson Nano Developer Kit: CUDA compute capability 5.3
+set(CMAKE_CUDA_FLAGS
+    "${CMAKE_CUDA_FLAGS} -gencode arch=compute_53,code=sm_53")
+
+# GPU library (score_all_submit.cpp compiled as CUDA)
+add_library(assignment_cpu_lib
+  src/score_all_submit.cpp
+)
+set_source_files_properties(src/score_all_submit.cpp PROPERTIES LANGUAGE CUDA)
+target_link_libraries(assignment_cpu_lib ${catkin_LIBRARIES} cudart)
+
+add_library(fast_matcher_lib
+  src/fast_matcher.cpp
+)
+target_link_libraries(fast_matcher_lib assignment_cpu_lib ${catkin_LIBRARIES})
+
+add_executable(fast_correlative_node src/fast_correlative_node.cpp)
+target_link_libraries(fast_correlative_node fast_matcher_lib ${catkin_LIBRARIES})
+
+# GPU multi-call profiler
+add_executable(profile_score_all_multi src/profile_score_all_multi.cpp)
+target_link_libraries(profile_score_all_multi assignment_cpu_lib ${catkin_LIBRARIES} cudart)
+
+# CPU boost library (OpenMP + -O3)
+find_package(OpenMP)
+add_library(cpu_boost_lib
+  src/score_all_CPU_boost1.cpp
+  src/score_all_CPU_boost2.cpp
+  src/score_all_CPU_boost3.cpp
+)
+target_compile_options(cpu_boost_lib PRIVATE -O3 -march=native)
+if(OpenMP_CXX_FOUND)
+  target_link_libraries(cpu_boost_lib OpenMP::OpenMP_CXX)
+endif()
+
+# CPU boost profiler
+add_executable(profile_cpu_boost src/profile_cpu_boost.cpp)
+target_link_libraries(profile_cpu_boost cpu_boost_lib ${catkin_LIBRARIES})
+
+install(TARGETS
+  assignment_cpu_lib
+  fast_matcher_lib
+  fast_correlative_node
+  profile_score_all_multi
+  cpu_boost_lib
+  profile_cpu_boost
+  ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
+  LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
+  RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+)
+
+install(DIRECTORY launch maps bags
+  DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
+)
